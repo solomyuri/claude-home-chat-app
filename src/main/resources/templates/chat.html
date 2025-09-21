@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claude Home Chat</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css" rel="stylesheet">
+    <!-- Подключение наших стилей -->
+    <link th:href="@{/css/styles.css}" rel="stylesheet">
+</head>
+<body>
+    <div class="chat-container">
+        <!-- Боковая панель -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <div>
+                    <h4><i class="fas fa-robot me-2"></i>Claude Chat</h4>
+                    <small>Умный ассистент для дома</small>
+                </div>
+                <button class="theme-toggle" onclick="toggleTheme()" title="Переключить тему">
+                    <i class="fas fa-sun" id="theme-icon"></i>
+                </button>
+            </div>
+            
+            <div class="sidebar-content">
+                <div class="d-grid gap-2 mb-3">
+                    <button class="btn btn-primary-custom" onclick="createNewSession()">
+                        <i class="fas fa-plus me-2"></i>Новый чат
+                    </button>
+                </div>
+                
+                <div class="sessions-list">
+                    <div th:if="${recentChats != null and !recentChats.isEmpty()}">
+                        <div th:each="chatSession : ${recentChats}" 
+                             class="session-item" 
+                             th:data-session-id="${chatSession.sessionId}"
+                             onclick="loadSession(this.dataset.sessionId)">
+                            <div class="session-title" th:text="${chatSession.title}">Заголовок чата</div>
+                            <div class="session-date" th:text="${#temporals.format(chatSession.updatedAt, 'dd.MM.yyyy HH:mm')}">Дата</div>
+                        </div>
+                    </div>
+                    <div th:if="${recentChats == null or recentChats.isEmpty()}" class="empty-state">
+                        <i class="fas fa-comments"></i>
+                        <p>Нет сохраненных чатов</p>
+                        <small>Начните новый разговор</small>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="sidebar-footer">
+                <div class="d-grid gap-2">
+                    <button class="btn btn-outline-custom btn-sm" onclick="showStats()">
+                        <i class="fas fa-chart-bar me-2"></i>Статистика
+                    </button>
+                    <button class="btn btn-outline-custom btn-sm" onclick="showImportExport()">
+                        <i class="fas fa-file-export me-2"></i>Импорт/Экспорт
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Основная область чата -->
+        <div class="main-content">
+            <div class="chat-header">
+                <div>
+                    <h5 class="mb-0" id="current-session-title">Выберите или создайте чат</h5>
+                    <small class="text-muted" id="current-session-info">Готов к общению</small>
+                </div>
+                <div>
+                    <button class="btn btn-outline-custom btn-sm me-2" onclick="clearCurrentSession()" id="clear-btn" style="display: none;">
+                        <i class="fas fa-trash me-1"></i>Очистить
+                    </button>
+                    <button class="btn btn-outline-custom btn-sm me-2" onclick="deleteCurrentSession()" id="delete-btn" style="display: none;">
+                        <i class="fas fa-times me-1"></i>Удалить
+                    </button>
+                    <button class="btn btn-outline-custom btn-sm" onclick="exportCurrentSession()" id="export-btn" style="display: none;">
+                        <i class="fas fa-download me-1"></i>Экспорт
+                    </button>
+                </div>
+            </div>
+            
+            <div class="chat-messages" id="chat-messages">
+                <div class="empty-state">
+                    <i class="fas fa-robot"></i>
+                    <h5>Добро пожаловать в Claude Chat!</h5>
+                    <p>Выберите существующий чат или создайте новый, чтобы начать общение с умным ассистентом.</p>
+                </div>
+            </div>
+            
+            <div class="loading" id="loading">
+                <div class="d-flex align-items-center justify-content-center">
+                    <div class="spinner me-2"></div>
+                    <span>Claude думает...</span>
+                </div>
+            </div>
+            
+            <div class="chat-input-container">
+                <div class="chat-input-group">
+                    <textarea 
+                        class="chat-input" 
+                        id="message-input"
+                        placeholder="Напишите ваше сообщение..."
+                        rows="1"
+                        disabled></textarea>
+                    <button class="send-btn" id="send-btn" onclick="sendMessage()" disabled>
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </div>
+                <small class="text-muted mt-2 d-block">Нажмите Enter для отправки, Shift+Enter для новой строки</small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Центрированное сообщение об ошибке -->
+    <div class="center-error-overlay" id="center-error-overlay">
+        <div class="center-error-message">
+            <div class="center-error-icon">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <div class="center-error-code" id="center-error-code">ERROR_CODE</div>
+            <div class="center-error-text" id="center-error-text">Сообщение об ошибке</div>
+        </div>
+    </div>
+
+    <!-- Модальные окна -->
+    
+    <!-- Статистика -->
+    <div class="modal fade" id="statsModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="fas fa-chart-bar me-2"></i>Статистика чатов</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="stats-content">
+                    <div class="text-center">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">Загрузка...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Импорт/Экспорт -->
+    <div class="modal fade" id="importExportModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="fas fa-file-import me-2"></i>Импорт и Экспорт</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h6><i class="fas fa-file-export me-2"></i>Экспорт</h6>
+                            <div class="d-grid gap-2">
+                                <button class="btn btn-outline-primary" onclick="exportCurrentSessionFromModal()" id="export-current-modal-btn">
+                                    <i class="fas fa-download me-2"></i>Экспорт текущего чата
+                                </button>
+                                <button class="btn btn-outline-secondary" onclick="exportAllSessions()">
+                                    <i class="fas fa-download me-2"></i>Экспорт всех чатов
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <h6><i class="fas fa-file-import me-2"></i>Импорт</h6>
+                            <input type="file" class="form-control mb-2" id="import-file" accept=".json">
+                            <button class="btn btn-outline-success w-100" onclick="importSessions()">
+                                <i class="fas fa-upload me-2"></i>Импортировать
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Подключение скриптов -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-core.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/autoloader/prism-autoloader.min.js"></script>
+    
+    <script>
+        let currentSessionId = null;
+        let eventSource = null;
+        const API_BASE = '/api/claude-home-chat';
+
+        // Инициализация при загрузке страницы
+        document.addEventListener('DOMContentLoaded', function() {
+            console.log('Инициализация приложения...');
+            console.log('API Base URL:', API_BASE);
+            
+            // Инициализируем тему
+            initializeTheme();
+            
+            // Проверяем доступность API
+            checkApiConnection();
+            
+            initializeEventListeners();
+            loadSessionsList();
+        });
+
+        function initializeTheme() {
+            const savedTheme = localStorage.getItem('claude-chat-theme') || 'light';
+            console.log('Загруженная тема:', savedTheme);
+            // Применяем тему без уведомления при инициализации
+            document.documentElement.setAttribute('data-theme', savedTheme);
+            
+            const themeIcon = document.getElementById('theme-icon');
+            if (themeIcon) {
+                if (savedTheme === 'dark') {
+                    themeIcon.className = 'fas fa-moon';
+                } else {
+                    themeIcon.className = 'fas fa-sun';
+                }
+            }
+        }
+
+        function toggleTheme() {
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+            const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+            console.log('Переключение темы с', currentTheme, 'на', newTheme);
+            applyTheme(newTheme);
+            localStorage.setItem('claude-chat-theme', newTheme);
+        }
+
+        function applyTheme(theme) {
+            console.log('Применение темы:', theme);
+            document.documentElement.setAttribute('data-theme', theme);
+            
+            const themeIcon = document.getElementById('theme-icon');
+            if (themeIcon) {
+                if (theme === 'dark') {
+                    themeIcon.className = 'fas fa-moon';
+                } else {
+                    themeIcon.className = 'fas fa-sun';
+                }
+            }
+            
+            // Показываем уведомление о смене темы
+            showNotification(`${theme === 'dark' ? 'Темная' : 'Светлая'} тема активирована`, 'success');
+        }
+
+        function checkApiConnection() {
+            console.log('Проверка подключения к API...');
+            fetch(`${API_BASE}/sessions`)
+                .then(response => {
+                    if (response.ok) {
+                        console.log('✅ API доступен');
+                        showNotification('Подключение к серверу установлено', 'success');
+                    } else {
+                        console.error('❌ API недоступен:', response.status);
+                        return response.json().then(errorData => {
+                            if (errorData.errorCode && errorData.response) {
+                                showCenterError(errorData.errorCode, errorData.response);
+                            } else {
+                                showCenterError('CONNECTION_ERROR', errorData.message || errorData.error || 'Ошибка подключения к серверу');
+                            }
+                        });
+                    }
+                })
+                .catch(error => {
+                    console.error('❌ Ошибка подключения к API:', error);
+                    showCenterError('CONNECTION_ERROR', error.message || 'Не удалось подключиться к серверу');
+                });
+        }
+
+        function initializeEventListeners() {
+            console.log('Инициализация обработчиков событий...');
+            const messageInput = document.getElementById('message-input');
+            
+            if (!messageInput) {
+                console.error('Поле ввода сообщений не найдено!');
+                return;
+            }
+            
+            // Обработка нажатий клавиш в поле ввода
+            messageInput.addEventListener('keydown', function(e) {
+                console.log('Нажата клавиша:', e.key);
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    console.log('Отправка сообщения по Enter');
+                    sendMessage();
+                } else if (e.key === 'Enter' && e.shiftKey) {
+                    console.log('Новая строка по Shift+Enter');
+                    // Разрешаем новую строку
+                }
+            });
+
+            // Автоматическое изменение высоты textarea
+            messageInput.addEventListener('input', function() {
+                this.style.height = 'auto';
+                this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+            });
+            
+            console.log('Обработчики событий установлены');
+        }
+
+        function createNewSession() {
+            console.log('Создание новой сессии...');
+            const sessionId = 'session_' + Date.now();
+            currentSessionId = sessionId;
+            console.log('Новая сессия создана:', sessionId);
+            
+            // Очищаем чат
+            document.getElementById('chat-messages').innerHTML = `
+                <div class="empty-state">
+                    <i class="fas fa-robot"></i>
+                    <h5>Новый чат создан!</h5>
+                    <p>Начните общение с Claude прямо сейчас.</p>
+                </div>
+            `;
+            
+            // Обновляем заголовок
+            document.getElementById('current-session-title').textContent = 'Новый чат';
+            document.getElementById('current-session-info').textContent = 'Готов к общению';
+            
+            // Активируем ввод
+            enableChatInput();
+            
+            // Убираем активность с других сессий
+            document.querySelectorAll('.session-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            
+            showChatControls();
+            
+            // Обновляем кнопку экспорта в модальном окне
+            updateExportModalButton();
+            
+            console.log('Новая сессия готова к использованию');
+        }
+
+        function showCenterError(errorCode, message) {
+            console.log('🔴 Показ центрированной ошибки:', errorCode, message);
+            
+            const overlay = document.getElementById('center-error-overlay');
+            const codeElement = document.getElementById('center-error-code');
+            const textElement = document.getElementById('center-error-text');
+            
+            console.log('🔍 Элементы найдены:', {
+                overlay: !!overlay,
+                codeElement: !!codeElement,
+                textElement: !!textElement
+            });
+            
+            if (overlay && codeElement && textElement) {
+                // Устанавливаем текст ошибки
+                codeElement.textContent = errorCode;
+                textElement.textContent = message;
+                
+                console.log('✅ Текст установлен, показываем overlay');
+                
+                // Показываем overlay
+                overlay.classList.add('show');
+                
+                // Автоматически скрываем через 4 секунды
+                setTimeout(() => {
+                    console.log('⏰ Скрываем overlay через 4 секунды');
+                    overlay.classList.remove('show');
+                }, 4000);
+            } else {
+                console.error('❌ Не найдены элементы для показа ошибки!');
+                console.error('overlay:', overlay);
+                console.error('codeElement:', codeElement);
+                console.error('textElement:', textElement);
+                
+                // Fallback - показываем обычное уведомление
+                showNotification(`${errorCode}: ${message}`, 'error');
+            }
+        }
+
+        function loadSession(sessionId) {
+            currentSessionId = sessionId;
+            console.log('Загрузка сессии:', sessionId);
+            
+            fetch(`${API_BASE}/sessions/${sessionId}`)
+                .then(response => {
+                    if (!response.ok) {
+                        return response.json().then(errorData => {
+                            throw new Error(JSON.stringify(errorData));
+                        });
+                    }
+                    return response.json();
+                })
+                .then(session => {
+                    console.log('Сессия загружена:', session);
+                    displaySession(session);
+                    enableChatInput();
+                    showChatControls();
+                    
+                    // Активируем сессию в списке
+                    document.querySelectorAll('.session-item').forEach(item => {
+                        item.classList.remove('active');
+                        if (item.dataset.sessionId === sessionId) {
+                            item.classList.add('active');
+                        }
+                    });
+                    
+                    // Обновляем кнопку экспорта в модальном окне если оно открыто
+                    updateExportModalButton();
+                })
+                .catch(error => {
+                    console.error('Ошибка загрузки сессии:', error);
+                    try {
+                        const errorData = JSON.parse(error.message);
+                        if (errorData.errorCode && errorData.response) {
+                            showCenterError(errorData.errorCode, errorData.response);
+                        } else {
+                            showCenterError('SESSION_ERROR', error.message || 'Ошибка загрузки сессии от сервера');
+                        }
+                    } catch (e) {
+                        showCenterError('SESSION_ERROR', error.message || 'Ошибка загрузки сессии');
+                    }
+                });
+        }
+
+        function updateExportModalButton() {
+            const exportCurrentBtn = document.getElementById('export-current-modal-btn');
+            if (exportCurrentBtn) {
+                if (currentSessionId) {
+                    exportCurrentBtn.disabled = false;
+                    exportCurrentBtn.innerHTML = '<i class="fas fa-download me-2"></i>Экспорт текущего чата';
+                } else {
+                    exportCurrentBtn.disabled = true;
+                    exportCurrentBtn.innerHTML = '<i class="fas fa-download me-2"></i>Выберите чат для экспорта';
+                }
+            }
+        }
+
+        function displaySession(session) {
+            const chatMessages = document.getElementById('chat-messages');
+            chatMessages.innerHTML = '';
+            
+            document.getElementById('current-session-title').textContent = session.title;
+            document.getElementById('current-session-info').textContent = 
+                `Сообщений: ${session.messages.length} • Обновлен: ${new Date(session.updatedAt).toLocaleString('ru-RU')}`;
+            
+            if (session.messages.length === 0) {
+                chatMessages.innerHTML = `
+                    <div class="empty-state">
+                        <i class="fas fa-robot"></i>
+                        <h5>${session.title}</h5>
+                        <p>Начните общение в этом чате.</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            session.messages.forEach(message => {
+                displayMessage(message.role, message.content, new Date());
+            });
+            
+            scrollToBottom();
+        }
+
+        function sendMessage() {
+            const messageInput = document.getElementById('message-input');
+            const message = messageInput.value.trim();
+            
+            console.log('Отправка сообщения:', message, 'Сессия:', currentSessionId);
+            
+            if (!message || !currentSessionId) {
+                console.log('Сообщение пустое или нет активной сессии');
+                return;
+            }
+            
+            // Отображаем сообщение пользователя
+            displayMessage('user', message, new Date());
+            messageInput.value = '';
+            messageInput.style.height = 'auto';
+            
+            // Показываем индикатор загрузки
+            showLoading(true);
+            disableChatInput();
+            
+            // Отправляем сообщение
+            fetch(`${API_BASE}/chat`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    message: message,
+                    sessionId: currentSessionId
+                })
+            })
+            .then(response => {
+                console.log('Ответ получен:', response.status);
+                
+                // Проверяем статус ответа
+                if (!response.ok) {
+                    console.log('❌ Ответ не OK, парсим как ошибку');
+                    return response.json().then(errorData => {
+                        console.log('🔍 Данные ошибки:', errorData);
+                        throw new Error(JSON.stringify(errorData));
+                    });
+                }
+                
+                return response.json();
+            })
+            .then(data => {
+                console.log('Данные ответа:', data);
+                showLoading(false);
+                enableChatInput();
+                
+                // Проверяем, не пришла ли ошибка в формате ErrorResponse
+                if (data.errorCode && data.response) {
+                    console.log('🔴 Найден ErrorResponse в успешном ответе:', data);
+                    showCenterError(data.errorCode, data.response);
+                    return;
+                }
+                
+                if (data.status === 'success') {
+                    displayMessage('assistant', data.response, new Date());
+                    loadSessionsList(); // Обновляем список сессий
+                } else {
+                    console.log('🔴 Ошибка в data.status:', data);
+                    showCenterError('REQUEST_ERROR', data.error || data.response || 'Неизвестная ошибка сервера');
+                }
+            })
+            .catch(error => {
+                showLoading(false);
+                enableChatInput();
+                console.error('❌ Ошибка отправки сообщения:', error);
+                console.log('🔍 Тип ошибки:', typeof error.message);
+                console.log('🔍 Содержимое ошибки:', error.message);
+                
+                // Пытаемся распарсить ошибку как ErrorResponse
+                try {
+                    const errorData = JSON.parse(error.message);
+                    console.log('✅ Успешно распарсили JSON ошибки:', errorData);
+                    if (errorData.errorCode && errorData.response) {
+                        console.log('🔴 Найден ErrorResponse в catch:', errorData);
+                        showCenterError(errorData.errorCode, errorData.response);
+                    } else {
+                        console.log('🔴 ErrorResponse не полный, показываем оригинальную ошибку');
+                        showCenterError('ERROR', error.message || 'Неизвестная ошибка');
+                    }
+                } catch (e) {
+                    console.log('❌ Не удалось распарсить как JSON, показываем оригинальную ошибку');
+                    showCenterError('NETWORK_ERROR', error.message || 'Ошибка сети');
+                }
+            });
+        }
+
+        function displayMessage(role, content, timestamp) {
+            const chatMessages = document.getElementById('chat-messages');
+            
+            // Удаляем empty state если он есть
+            const emptyState = chatMessages.querySelector('.empty-state');
+            if (emptyState) {
+                emptyState.remove();
+            }
+            
+            const messageElement = document.createElement('div');
+            messageElement.className = `message ${role}`;
+            
+            const formattedContent = formatMessageContent(content);
+            const timeString = timestamp.toLocaleTimeString('ru-RU', { 
+                hour: '2-digit', 
+                minute: '2-digit' 
+            });
+            
+            messageElement.innerHTML = `
+                <div class="message-content">
+                    ${formattedContent}
+                    <div class="message-time">${timeString}</div>
+                </div>
+            `;
+            
+            chatMessages.appendChild(messageElement);
+            scrollToBottom();
+        }
+
+        function formatMessageContent(content) {
+            // Простое форматирование markdown
+            let formatted = content
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*(.*?)\*/g, '<em>$1</em>')
+                .replace(/`(.*?)`/g, '<code>$1</code>')
+                .replace(/```([\s\S]*?)```/g, '<div class="code-block">$1</div>');
+            
+            // Заменяем переносы строк на <br>
+            formatted = formatted.replace(/\n/g, '<br>');
+            
+            return formatted;
+        }
+
+        function clearCurrentSession() {
+            if (!currentSessionId) return;
+            
+            if (!confirm('Вы уверены, что хотите очистить историю этого чата?')) return;
+            
+            fetch(`${API_BASE}/clear-history`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ sessionId: currentSessionId })
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(errorData => {
+                        throw new Error(JSON.stringify(errorData));
+                    });
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.status === 'success') {
+                    document.getElementById('chat-messages').innerHTML = `
+                        <div class="empty-state">
+                            <i class="fas fa-robot"></i>
+                            <h5>Чат очищен</h5>
+                            <p>История сообщений удалена. Можете начать новый разговор.</p>
+                        </div>
+                    `;
+                    showNotification('История чата очищена', 'success');
+                    loadSessionsList();
+                } else {
+                    showCenterError('CLEAR_ERROR', data.error || data.response || 'Ошибка очистки от сервера');
+                }
+            })
+            .catch(error => {
+                console.error('Ошибка:', error);
+                try {
+                    const errorData = JSON.parse(error.message);
+                    if (errorData.errorCode && errorData.response) {
+                        showCenterError(errorData.errorCode, errorData.response);
+                    } else {
+                        showCenterError('CLEAR_ERROR', error.message || 'Ошибка очистки от сервера');
+                    }
+                } catch (e) {
+                    showCenterError('CLEAR_ERROR', error.message || 'Ошибка очистки чата');
+                }
+            });
+        }
+
+        function deleteCurrentSession() {
+            if (!currentSessionId) return;
+            
+            if (!confirm('Вы уверены, что хотите УДАЛИТЬ этот чат? Это действие нельзя отменить!')) return;
+            
+            deleteSession(currentSessionId);
+        }
+
+        function deleteSession(sessionId) {
+            console.log('Удаление сессии:', sessionId);
+            
+            // Добавляем подтверждение удаления
+            if (!confirm('Вы уверены, что хотите удалить этот чат? Это действие нельзя отменить!')) {
+                return;
+            }
+            
+            fetch(`${API_BASE}/sessions/${sessionId}`, {
+                method: 'DELETE'
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(errorData => {
+                        throw new Error(JSON.stringify(errorData));
+                    });
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.status === 'success') {
+                    showNotification('Чат удален', 'success');
+                    
+                    // Если удаляем текущую активную сессию
+                    if (sessionId === currentSessionId) {
+                        currentSessionId = null;
+                        document.getElementById('chat-messages').innerHTML = `
+                            <div class="empty-state">
+                                <i class="fas fa-robot"></i>
+                                <h5>Чат удален</h5>
+                                <p>Выберите другой чат или создайте новый.</p>
+                            </div>
+                        `;
+                        document.getElementById('current-session-title').textContent = 'Выберите или создайте чат';
+                        document.getElementById('current-session-info').textContent = 'Готов к общению';
+                        
+                        // Скрываем кнопки управления
+                        document.getElementById('clear-btn').style.display = 'none';
+                        document.getElementById('delete-btn').style.display = 'none';
+                        document.getElementById('export-btn').style.display = 'none';
+                        
+                        // Отключаем ввод
+                        disableChatInput();
+                        
+                        // Обновляем кнопку экспорта в модальном окне
+                        updateExportModalButton();
+                    }
+                    
+                    // Обновляем список сессий
+                    loadSessionsList();
+                } else {
+                    showCenterError('DELETE_ERROR', data.error || data.response || 'Ошибка удаления от сервера');
+                }
+            })
+            .catch(error => {
+                console.error('Ошибка удаления сессии:', error);
+                try {
+                    const errorData = JSON.parse(error.message);
+                    if (errorData.errorCode && errorData.response) {
+                        showCenterError(errorData.errorCode, errorData.response);
+                    } else {
+                        showCenterError('DELETE_ERROR', error.message || 'Ошибка удаления от сервера');
+                    }
+                } catch (e) {
+                    showCenterError('DELETE_ERROR', error.message || 'Ошибка удаления чата');
+                }
+            });
+        }
+
+        function exportCurrentSession() {
+            if (!currentSessionId) return;
+            
+            window.location.href = `${API_BASE}/export/${currentSessionId}`;
+            showNotification('Экспорт начат', 'success');
+        }
+
+        function loadSessionsList() {
+            console.log('Загрузка списка сессий...');
+            fetch(`${API_BASE}/sessions`)
+                .then(response => {
+                    console.log('Ответ сервера на список сессий:', response.status);
+                    if (!response.ok) {
+                        return response.json().then(errorData => {
+                            throw new Error(JSON.stringify(errorData));
+                        });
+                    }
+                    return response.json();
+                })
+                .then(sessions => {
+                    console.log('Загружено сессий:', sessions.length);
+                    const sessionsList = document.querySelector('.sessions-list');
+                    
+                    if (sessions.length === 0) {
+                        sessionsList.innerHTML = `
+                            <div class="empty-state">
+                                <i class="fas fa-comments"></i>
+                                <p>Нет сохраненных чатов</p>
+                                <small>Начните новый разговор</small>
+                            </div>
+                        `;
+                        return;
+                    }
+                    
+                    sessionsList.innerHTML = sessions.slice(0, 10).map(session => `
+                        <div class="session-item ${session.sessionId === currentSessionId ? 'active' : ''}" 
+                             data-session-id="${session.sessionId}">
+                            <div class="session-content" onclick="loadSession('${session.sessionId}')">
+                                <div class="session-title">${escapeHtml(session.title)}</div>
+                                <div class="session-date">${new Date(session.updatedAt).toLocaleString('ru-RU')}</div>
+                            </div>
+                            <div class="session-actions">
+                                <button class="btn-delete" onclick="deleteSession('${session.sessionId}')" title="Удалить чат">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `).join('');
+                })
+                .catch(error => {
+                    console.error('Ошибка загрузки списка сессий:', error);
+                    try {
+                        const errorData = JSON.parse(error.message);
+                        if (errorData.errorCode && errorData.response) {
+                            showCenterError(errorData.errorCode, errorData.response);
+                        } else {
+                            showCenterError('SESSIONS_ERROR', error.message || 'Ошибка загрузки списка чатов от сервера');
+                        }
+                    } catch (e) {
+                        showCenterError('SESSIONS_ERROR', error.message || 'Ошибка загрузки списка чатов');
+                    }
+                });
+        }
+
+        function showStats() {
+            const modal = new bootstrap.Modal(document.getElementById('statsModal'));
+            modal.show();
+            
+            fetch(`${API_BASE}/stats`)
+                .then(response => {
+                    if (!response.ok) {
+                        return response.json().then(errorData => {
+                            throw new Error(JSON.stringify(errorData));
+                        });
+                    }
+                    return response.json();
+                })
+                .then(stats => {
+                    document.getElementById('stats-content').innerHTML = `
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="stats-card">
+                                    <div class="stats-number">${stats.totalSessions || 0}</div>
+                                    <div class="stats-label">Всего чатов</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="stats-card">
+                                    <div class="stats-number">${stats.totalMessages || 0}</div>
+                                    <div class="stats-label">Всего сообщений</div>
+                                </div>
+                            </div>
+                            ${stats.oldestSession ? `
+                            <div class="col-md-6">
+                                <div class="stats-card">
+                                    <div class="stats-number">${new Date(stats.oldestSession).toLocaleDateString('ru-RU')}</div>
+                                    <div class="stats-label">Первый чат</div>
+                                </div>
+                            </div>
+                            ` : ''}
+                            ${stats.newestSession ? `
+                            <div class="col-md-6">
+                                <div class="stats-card">
+                                    <div class="stats-number">${new Date(stats.newestSession).toLocaleDateString('ru-RU')}</div>
+                                    <div class="stats-label">Последний чат</div>
+                                </div>
+                            </div>
+                            ` : ''}
+                        </div>
+                    `;
+                })
+                .catch(error => {
+                    console.error('Ошибка загрузки статистики:', error);
+                    try {
+                        const errorData = JSON.parse(error.message);
+                        if (errorData.errorCode && errorData.response) {
+                            document.getElementById('stats-content').innerHTML = `
+                                <div class="alert alert-danger">
+                                    <i class="fas fa-exclamation-triangle me-2"></i>
+                                    <strong>${errorData.errorCode}:</strong> ${errorData.response}
+                                </div>
+                            `;
+                        } else {
+                            document.getElementById('stats-content').innerHTML = `
+                                <div class="alert alert-danger">
+                                    <i class="fas fa-exclamation-triangle me-2"></i>
+                                    Ошибка загрузки статистики: ${JSON.stringify(errorData)}
+                                </div>
+                            `;
+                        }
+                    } catch (e) {
+                        document.getElementById('stats-content').innerHTML = `
+                            <div class="alert alert-danger">
+                                <i class="fas fa-exclamation-triangle me-2"></i>
+                                Ошибка загрузки статистики: ${error.message || 'Неизвестная ошибка'}
+                            </div>
+                        `;
+                    }
+                });
+        }
+
+        function showImportExport() {
+            const modal = new bootstrap.Modal(document.getElementById('importExportModal'));
+            modal.show();
+            
+            // Активируем/деактивируем кнопку экспорта текущего чата
+            const exportCurrentBtn = document.getElementById('export-current-modal-btn');
+            if (currentSessionId) {
+                exportCurrentBtn.disabled = false;
+                exportCurrentBtn.innerHTML = '<i class="fas fa-download me-2"></i>Экспорт текущего чата';
+            } else {
+                exportCurrentBtn.disabled = true;
+                exportCurrentBtn.innerHTML = '<i class="fas fa-download me-2"></i>Выберите чат для экспорта';
+            }
+        }
+
+        function exportCurrentSessionFromModal() {
+            if (!currentSessionId) {
+                showNotification('Сначала выберите чат для экспорта', 'warning');
+                return;
+            }
+            
+            window.location.href = `${API_BASE}/export/${currentSessionId}`;
+            showNotification('Экспорт текущего чата начат', 'success');
+            
+            // Закрываем модальное окно
+            bootstrap.Modal.getInstance(document.getElementById('importExportModal')).hide();
+        }
+
+        function exportAllSessions() {
+            window.location.href = `${API_BASE}/export/all`;
+            showNotification('Экспорт всех чатов начат', 'success');
+        }
+
+        function importSessions() {
+            const fileInput = document.getElementById('import-file');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                showNotification('Выберите файл для импорта', 'warning');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('file', file);
+            
+            fetch(`${API_BASE}/import`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(errorData => {
+                        throw new Error(JSON.stringify(errorData));
+                    });
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.status === 'success') {
+                    showNotification(data.response || data.message, 'success');
+                    loadSessionsList();
+                    bootstrap.Modal.getInstance(document.getElementById('importExportModal')).hide();
+                } else {
+                    showCenterError('IMPORT_ERROR', data.response || data.error || 'Ошибка импорта от сервера');
+                }
+            })
+            .catch(error => {
+                console.error('Ошибка импорта:', error);
+                try {
+                    const errorData = JSON.parse(error.message);
+                    if (errorData.errorCode && errorData.response) {
+                        showCenterError(errorData.errorCode, errorData.response);
+                    } else {
+                        showCenterError('IMPORT_ERROR', error.message || 'Ошибка импорта файла');
+                    }
+                } catch (e) {
+                    showCenterError('IMPORT_ERROR', error.message || 'Ошибка импорта файла');
+                }
+            });
+        }
+
+        function enableChatInput() {
+            console.log('Активация ввода сообщений...');
+            const messageInput = document.getElementById('message-input');
+            const sendBtn = document.getElementById('send-btn');
+            
+            if (messageInput) {
+                messageInput.disabled = false;
+                messageInput.focus();
+                console.log('Поле ввода активировано');
+            } else {
+                console.error('Поле ввода не найдено!');
+            }
+            
+            if (sendBtn) {
+                sendBtn.disabled = false;
+                console.log('Кнопка отправки активирована');
+            } else {
+                console.error('Кнопка отправки не найдена!');
+            }
+        }
+
+        function disableChatInput() {
+            console.log('Деактивация ввода сообщений...');
+            const messageInput = document.getElementById('message-input');
+            const sendBtn = document.getElementById('send-btn');
+            
+            if (messageInput) {
+                messageInput.disabled = true;
+            }
+            if (sendBtn) {
+                sendBtn.disabled = true;
+            }
+        }
+
+        function showChatControls() {
+            document.getElementById('clear-btn').style.display = 'inline-block';
+            document.getElementById('delete-btn').style.display = 'inline-block';
+            document.getElementById('export-btn').style.display = 'inline-block';
+        }
+
+        function showLoading(show) {
+            const loading = document.getElementById('loading');
+            if (show) {
+                loading.classList.add('show');
+            } else {
+                loading.classList.remove('show');
+            }
+        }
+
+        function scrollToBottom() {
+            const chatMessages = document.getElementById('chat-messages');
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function showNotification(message, type) {
+            // Создаем уведомление
+            const notification = document.createElement('div');
+            notification.className = `alert alert-${type === 'error' ? 'danger' : type === 'warning' ? 'warning' : 'success'} alert-dismissible fade show position-fixed`;
+            notification.style.cssText = 'top: 20px; right: 20px; z-index: 9999; min-width: 300px;';
+            notification.innerHTML = `
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            
+            document.body.appendChild(notification);
+            
+            // Автоматически удаляем через 5 секунд
+            setTimeout(() => {
+                if (notification.parentNode) {
+                    notification.remove();
+                }
+            }, 5000);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Обработка системных уведомлений
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden && currentSessionId) {
+                loadSessionsList(); // Обновляем список при возвращении на страницу
+            }
+        });
+    </script>
+</body>
+</html>
